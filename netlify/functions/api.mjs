@@ -80269,66 +80269,6 @@ function readState(db2, userId) {
   );
   return normalizeState(INITIAL_STATE);
 }
-function syncUserTables(db2, userId, state) {
-  const now = (/* @__PURE__ */ new Date()).toISOString();
-  db2.exec("BEGIN");
-  try {
-    db2.prepare("DELETE FROM trips WHERE user_id = ?").run(userId);
-    db2.prepare("INSERT INTO trips (id, user_id, city_id, stage, data, updated_at) VALUES (?, ?, ?, ?, ?, ?)").run(
-      `${userId}:current`,
-      userId,
-      String(state.city ?? ""),
-      String(state.stage ?? "before"),
-      JSON.stringify(state),
-      now
-    );
-    db2.prepare("DELETE FROM spot_records WHERE user_id = ?").run(userId);
-    const records = state.records && typeof state.records === "object" ? state.records : {};
-    const insertRecord = db2.prepare(
-      "INSERT OR REPLACE INTO spot_records (id, user_id, trip_id, spot_id, data, updated_at) VALUES (?, ?, ?, ?, ?, ?)"
-    );
-    for (const [spotId, record2] of Object.entries(records)) {
-      insertRecord.run(`${userId}:${spotId}`, userId, `${userId}:current`, spotId, JSON.stringify(record2), now);
-    }
-    db2.prepare("DELETE FROM user_likes WHERE user_id = ?").run(userId);
-    db2.prepare("DELETE FROM user_favorites WHERE user_id = ?").run(userId);
-    const likes = Array.isArray(state.likes) ? state.likes.filter((x) => typeof x === "string") : [];
-    const insertLike = db2.prepare("INSERT OR REPLACE INTO user_likes (user_id, guide_id, created_at) VALUES (?, ?, ?)");
-    const insertFavorite = db2.prepare(
-      "INSERT OR REPLACE INTO user_favorites (user_id, kind, ref_id, created_at) VALUES (?, ?, ?, ?)"
-    );
-    for (const key of likes) {
-      if (key.startsWith("guide:")) insertLike.run(userId, key.slice("guide:".length), now);
-      else if (key.startsWith("city:")) insertFavorite.run(userId, "city", key.slice("city:".length), now);
-      else if (key.startsWith("spot:")) insertFavorite.run(userId, "spot", key.slice("spot:".length), now);
-      else insertFavorite.run(userId, "other", key, now);
-    }
-    db2.prepare("DELETE FROM user_follows WHERE user_id = ?").run(userId);
-    const following = Array.isArray(state.following) ? state.following.filter((x) => typeof x === "string") : [];
-    const insertFollow = db2.prepare("INSERT OR REPLACE INTO user_follows (user_id, author, created_at) VALUES (?, ?, ?)");
-    for (const author of following) insertFollow.run(userId, author, now);
-    db2.prepare("DELETE FROM advice_events WHERE user_id = ?").run(userId);
-    const adviceLog = state.adviceLog && typeof state.adviceLog === "object" ? state.adviceLog : {};
-    const insertEvent = db2.prepare(
-      "INSERT INTO advice_events (id, user_id, trip_id, advice_id, action, created_at) VALUES (?, ?, ?, ?, ?, ?)"
-    );
-    for (const [adviceId, entry] of Object.entries(adviceLog)) {
-      const at = typeof entry?.at === "number" ? new Date(entry.at).toISOString() : now;
-      insertEvent.run(
-        `${userId}:${adviceId}:${at}`,
-        userId,
-        `${userId}:current`,
-        adviceId,
-        String(entry?.status ?? "unknown"),
-        at
-      );
-    }
-    db2.exec("COMMIT");
-  } catch (error62) {
-    db2.exec("ROLLBACK");
-    throw error62;
-  }
-}
 function saveState(db2, userId, raw) {
   const state = normalizeState(raw);
   db2.prepare("INSERT OR REPLACE INTO user_states (user_id, data, updated_at) VALUES (?, ?, ?)").run(
@@ -80336,7 +80276,6 @@ function saveState(db2, userId, raw) {
     JSON.stringify(state),
     (/* @__PURE__ */ new Date()).toISOString()
   );
-  syncUserTables(db2, userId, state);
   return state;
 }
 function readContent(db2) {
@@ -80856,48 +80795,69 @@ app.get("/api/v1/me/guides", async (req, reply) => {
 app.get("/api/v1/me/trips", async (req, reply) => {
   const user = authenticate(req, reply);
   if (!user) return;
-  const rows = db.prepare("SELECT id, city_id, stage, data, updated_at FROM trips WHERE user_id = ? ORDER BY updated_at DESC").all(user.id);
-  return rows.map((row) => ({
-    id: row.id,
-    cityId: row.city_id,
-    stage: row.stage,
-    state: row.data ? parseJson(row.data) : null,
-    updatedAt: row.updated_at
-  }));
+  const state = readState(db, user.id);
+  const row = db.prepare("SELECT updated_at FROM user_states WHERE user_id = ?").get(user.id);
+  return [
+    {
+      id: `${user.id}:current`,
+      cityId: state.city ?? null,
+      stage: state.stage ?? null,
+      state,
+      updatedAt: row?.updated_at ?? (/* @__PURE__ */ new Date()).toISOString()
+    }
+  ];
 });
 app.get("/api/v1/me/records", async (req, reply) => {
   const user = authenticate(req, reply);
   if (!user) return;
-  const rows = db.prepare("SELECT id, trip_id, spot_id, data, updated_at FROM spot_records WHERE user_id = ? ORDER BY updated_at DESC").all(user.id);
-  return rows.map((row) => ({
-    id: row.id,
-    tripId: row.trip_id,
-    spotId: row.spot_id,
-    data: row.data ? parseJson(row.data) : null,
-    updatedAt: row.updated_at
-  }));
+  const state = readState(db, user.id);
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const records = state.records && typeof state.records === "object" ? state.records : {};
+  return Object.entries(records).map(([spotId, data]) => {
+    const record2 = data;
+    return {
+      id: `${user.id}:${spotId}`,
+      tripId: `${user.id}:current`,
+      spotId,
+      data,
+      updatedAt: typeof record2?.savedAt === "string" ? record2.savedAt : now
+    };
+  });
 });
 app.get("/api/v1/me/social", async (req, reply) => {
   const user = authenticate(req, reply);
   if (!user) return;
-  const likes = db.prepare("SELECT guide_id, created_at FROM user_likes WHERE user_id = ? ORDER BY created_at").all(user.id).map((row) => ({ guideId: row.guide_id, createdAt: row.created_at }));
-  const favorites = db.prepare("SELECT kind, ref_id, created_at FROM user_favorites WHERE user_id = ? ORDER BY created_at").all(user.id).map((row) => ({ kind: row.kind, refId: row.ref_id, createdAt: row.created_at }));
-  const following = db.prepare("SELECT author, created_at FROM user_follows WHERE user_id = ? ORDER BY created_at").all(user.id).map((row) => ({ author: row.author, createdAt: row.created_at }));
+  const state = readState(db, user.id);
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const likes = [];
+  const favorites = [];
+  const keys = Array.isArray(state.likes) ? state.likes.filter((x) => typeof x === "string") : [];
+  for (const key of keys) {
+    if (key.startsWith("guide:")) likes.push({ guideId: key.slice("guide:".length), createdAt: now });
+    else if (key.startsWith("city:")) favorites.push({ kind: "city", refId: key.slice("city:".length), createdAt: now });
+    else if (key.startsWith("spot:")) favorites.push({ kind: "spot", refId: key.slice("spot:".length), createdAt: now });
+    else favorites.push({ kind: "other", refId: key, createdAt: now });
+  }
+  const followingList = Array.isArray(state.following) ? state.following.filter((x) => typeof x === "string") : [];
+  const following = followingList.map((author) => ({ author, createdAt: now }));
   return { likes, favorites, following };
 });
 app.get("/api/v1/me/advice-events", async (req, reply) => {
   const user = authenticate(req, reply);
   if (!user) return;
-  const rows = db.prepare(
-    "SELECT id, trip_id, advice_id, action, created_at FROM advice_events WHERE user_id = ? ORDER BY created_at"
-  ).all(user.id);
-  return rows.map((row) => ({
-    id: row.id,
-    tripId: row.trip_id,
-    adviceId: row.advice_id,
-    action: row.action,
-    createdAt: row.created_at
-  }));
+  const state = readState(db, user.id);
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const adviceLog = state.adviceLog && typeof state.adviceLog === "object" ? state.adviceLog : {};
+  return Object.entries(adviceLog).map(([adviceId, entry]) => {
+    const at = typeof entry?.at === "number" ? new Date(entry.at).toISOString() : now;
+    return {
+      id: `${user.id}:${adviceId}:${at}`,
+      tripId: `${user.id}:current`,
+      adviceId,
+      action: String(entry?.status ?? "unknown"),
+      createdAt: at
+    };
+  }).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 });
 app.post("/api/v1/me/plan", async (req, reply) => {
   const user = authenticate(req, reply);

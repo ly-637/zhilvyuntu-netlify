@@ -81328,7 +81328,11 @@ async function handler(req) {
     if (Array.isArray(value)) value.forEach((item) => responseHeaders.append(key, String(item)));
     else responseHeaders.set(key, String(value));
   }
-  return new Response(result.body, { status: result.statusCode, headers: responseHeaders });
+  const nullBodyStatus = result.statusCode === 204 || result.statusCode === 205 || result.statusCode === 304;
+  return new Response(nullBodyStatus ? null : result.body, {
+    status: result.statusCode,
+    headers: responseHeaders
+  });
 }
 export {
   config2 as config,

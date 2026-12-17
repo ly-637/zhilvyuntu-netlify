@@ -1,0 +1,12 @@
+[build]
+  command = "npm run build"
+  publish = "public"
+
+[build.environment]
+  NODE_VERSION = "24"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+  external_node_modules = ["fastify", "@fastify/cors", "libsql", "zod"]
+  included_files = ["node_modules/@libsql/**", "node_modules/@neon-rs/**", "node_modules/detect-libc/**"]

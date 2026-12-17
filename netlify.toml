@@ -8,5 +8,5 @@
 [functions]
   directory = "netlify/functions"
   node_bundler = "esbuild"
-  external_node_modules = ["fastify", "@fastify/cors", "libsql", "zod"]
+  external_node_modules = ["libsql"]
   included_files = ["node_modules/@libsql/**", "node_modules/@neon-rs/**", "node_modules/detect-libc/**"]

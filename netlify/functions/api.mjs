@@ -14221,7 +14221,7 @@ var require_context = __commonJS({
     function Context({
       schema,
       handler: handler2,
-      config: config3,
+      config: config4,
       childLoggerFactory,
       errorHandler,
       bodyLimit,
@@ -14251,7 +14251,7 @@ var require_context = __commonJS({
       this.onResponse = null;
       this.preSerialization = null;
       this.onRequestAbort = null;
-      this.config = config3;
+      this.config = config4;
       this.errorHandler = errorHandler || server[kErrorHandler];
       this.childLoggerFactory = childLoggerFactory || server[kChildLoggerFactory];
       this._middie = null;
@@ -36465,7 +36465,7 @@ var require_route = __commonJS({
             }
           }
           const constraints = opts.constraints || {};
-          const config3 = {
+          const config4 = {
             ...opts.config,
             url: routeConfigUrl,
             method: opts.method
@@ -36473,7 +36473,7 @@ var require_route = __commonJS({
           const context = new Context({
             schema: opts.schema,
             handler: opts.handler.bind(this),
-            config: config3,
+            config: config4,
             errorHandler: opts.errorHandler,
             childLoggerFactory: opts.childLoggerFactory,
             bodyLimit: opts.bodyLimit,
@@ -40731,7 +40731,7 @@ var require_cors = __commonJS({
 // src/index.ts
 var import_fastify = __toESM(require_fastify(), 1);
 var import_cors = __toESM(require_cors(), 1);
-import crypto from "node:crypto";
+import crypto2 from "node:crypto";
 
 // node_modules/zod/v4/classic/external.js
 var external_exports = {};
@@ -41922,7 +41922,7 @@ function attachSchema(issues, start, inst) {
     (_a3 = issues[i]).schema ?? (_a3.schema = inst);
   }
 }
-function finalizeIssue(iss, ctx, config3) {
+function finalizeIssue(iss, ctx, config4) {
   var _a3;
   const traits = iss.inst?._zod?.traits;
   if (traits?.has("$ZodType")) {
@@ -41932,7 +41932,7 @@ function finalizeIssue(iss, ctx, config3) {
       iss.schema = iss.inst;
   }
   const schemaError = iss.schema !== iss.inst ? iss.schema?._zod.def?.error : void 0;
-  const message = iss.message ? iss.message : unwrapMessage(iss.inst?._zod.def?.error?.(iss)) ?? unwrapMessage(schemaError?.(iss)) ?? unwrapMessage(ctx?.error?.(iss)) ?? unwrapMessage(config3.customError?.(iss)) ?? unwrapMessage(config3.localeError?.(iss)) ?? "Invalid input";
+  const message = iss.message ? iss.message : unwrapMessage(iss.inst?._zod.def?.error?.(iss)) ?? unwrapMessage(schemaError?.(iss)) ?? unwrapMessage(ctx?.error?.(iss)) ?? unwrapMessage(config4.customError?.(iss)) ?? unwrapMessage(config4.localeError?.(iss)) ?? "Invalid input";
   const full = {};
   for (const k of Object.keys(iss)) {
     if (k === "inst" || k === "schema" || k === "continue" || k === "input" || k === "__proto__")
@@ -60510,6 +60510,14 @@ CREATE TABLE IF NOT EXISTS users (
   name TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS images (
+  id TEXT PRIMARY KEY,
+  filename TEXT NOT NULL,
+  content_type TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  data BLOB NOT NULL,
+  created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS sessions (
   token TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,
@@ -60550,6 +60558,12 @@ CREATE TABLE IF NOT EXISTS user_likes (
   created_at TEXT NOT NULL,
   PRIMARY KEY (user_id, guide_id)
 );
+CREATE TABLE IF NOT EXISTS guide_likes (
+  user_id TEXT NOT NULL,
+  guide_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, guide_id)
+);
 CREATE TABLE IF NOT EXISTS user_favorites (
   user_id TEXT NOT NULL,
   kind TEXT NOT NULL,
@@ -60584,7 +60598,18 @@ function openDb(dbPath = defaultDbPath) {
   );
   if (!userColumns.has("email")) db2.exec("ALTER TABLE users ADD COLUMN email TEXT");
   if (!userColumns.has("password_hash")) db2.exec("ALTER TABLE users ADD COLUMN password_hash TEXT");
+  if (!userColumns.has("role")) db2.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'");
   db2.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email) WHERE email IS NOT NULL");
+  db2.exec("UPDATE users SET role = 'user' WHERE role = 'admin' AND (email IS NULL OR password_hash IS NULL)");
+  const adminCount = db2.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'").get();
+  if (Number(adminCount?.n ?? 0) === 0) {
+    const firstUser = db2.prepare("SELECT id FROM users WHERE email IS NOT NULL AND password_hash IS NOT NULL ORDER BY created_at, id LIMIT 1").get();
+    if (firstUser) db2.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(firstUser.id);
+  }
+  const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  if (adminEmail) {
+    db2.prepare("UPDATE users SET role = 'admin' WHERE lower(email) = ?").run(adminEmail);
+  }
   return db2;
 }
 function hasContent(db2) {
@@ -79053,7 +79078,6 @@ function routeOfGuide(guideId) {
 }
 
 // ../web/src/utils/planDates.ts
-var DEFAULT_PLAN_DATES = { start: "2026-12-05", end: "2026-12-07" };
 var MAX_PLAN_DAYS = 4;
 function clampPlanDays(n, fallback = MAX_PLAN_DAYS) {
   const v = Number(n);
@@ -79078,16 +79102,34 @@ function addDays(iso, n) {
   const pad = (v) => String(v).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
+function isoOf(d) {
+  const pad = (v) => String(v).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+function planStartDate(preference, now = /* @__PURE__ */ new Date()) {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  d.setDate(d.getDate() + 1);
+  if (preference === "\u5468\u672B") {
+    while (d.getDay() !== 6) d.setDate(d.getDate() + 1);
+  } else {
+    while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);
+  }
+  return isoOf(d);
+}
+function defaultPlanDates(days = 3, now = /* @__PURE__ */ new Date()) {
+  const start = planStartDate("\u5468\u672B", now);
+  return { start, end: addDays(start, clampPlanDays(days) - 1) };
+}
 function dayLabel(dates, n) {
-  const start = dates?.start ?? DEFAULT_PLAN_DATES.start;
+  const start = dates?.start ?? planStartDate("\u5468\u672B");
   return cnDate(addDays(start, n - 1));
 }
 function rangeLabel(dates) {
-  const d = dates ?? DEFAULT_PLAN_DATES;
+  const d = dates ?? defaultPlanDates();
   return `${cnDate(d.start)}\u2014${cnDate(d.end)}`;
 }
 function nightsBetween(dates) {
-  const d = dates ?? DEFAULT_PLAN_DATES;
+  const d = dates ?? defaultPlanDates();
   const a = (/* @__PURE__ */ new Date(`${d.start}T00:00:00`)).getTime();
   const b = (/* @__PURE__ */ new Date(`${d.end}T00:00:00`)).getTime();
   const n = Math.round((b - a) / 864e5);
@@ -80198,6 +80240,11 @@ async function askAiProvider(messages) {
 }
 
 // src/state.ts
+var CONTENT_CACHE_MS = Math.max(0, Number(process.env.CONTENT_CACHE_MS ?? 15e3));
+var contentCache = null;
+function invalidateContentCache() {
+  contentCache = null;
+}
 var INITIAL_STATE = {
   city: "hangzhou",
   stage: "before",
@@ -80279,6 +80326,13 @@ function saveState(db2, userId, raw) {
   return state;
 }
 function readContent(db2) {
+  const now = Date.now();
+  if (contentCache && now - contentCache.at < CONTENT_CACHE_MS) return contentCache.data;
+  const cityCount = db2.prepare("SELECT COUNT(*) AS n FROM cities").get();
+  if (Number(cityCount?.n ?? 0) === 0) {
+    seedContent(db2);
+    invalidateContentCache();
+  }
   const cities = {};
   for (const row of db2.prepare("SELECT id, data FROM cities ORDER BY sort").all()) {
     cities[row.id] = parseJson(row.data);
@@ -80289,7 +80343,7 @@ function readContent(db2) {
     cityContents[row.city_id] = { ...data, myGuides: [] };
   }
   const guideRows = db2.prepare("SELECT id, city_id, status, source, author_id, data FROM guides ORDER BY sort, id").all();
-  const guides = guideRows.filter((row) => row.status !== "\u8349\u7A3F").map((row) => {
+  const rawGuides = guideRows.filter((row) => row.status !== "\u8349\u7A3F").map((row) => {
     const data = parseJson(row.data);
     if (row.source === "user") return { ...data, cityId: row.city_id ?? data.cityId, source: "user", authorId: row.author_id ?? void 0 };
     return data;
@@ -80312,7 +80366,23 @@ function readContent(db2) {
   const hotSearch = db2.prepare("SELECT term FROM hot_searches ORDER BY sort").all().map(
     (row) => row.term
   );
-  return {
+  const likeCounts = /* @__PURE__ */ new Map();
+  for (const row of db2.prepare("SELECT guide_id, COUNT(*) AS n FROM guide_likes GROUP BY guide_id").all()) {
+    likeCounts.set(row.guide_id, Number(row.n));
+  }
+  const withStats = (guide) => {
+    const id = String(guide.id);
+    return {
+      ...guide,
+      likes: likeCounts.get(id) ?? 0,
+      comments: comments[id]?.length ?? 0
+    };
+  };
+  const guides = rawGuides.map((guide) => withStats(guide));
+  for (const data of Object.values(cityContents)) {
+    if (Array.isArray(data.guides)) data.guides = data.guides.map((guide) => withStats(guide));
+  }
+  const content = {
     cities,
     cityContents,
     allGuides: guides,
@@ -80322,17 +80392,31 @@ function readContent(db2) {
     allHotSearch: hotSearch,
     spotFallback
   };
+  contentCache = { at: now, data: content };
+  return content;
+}
+function readLikedGuideIds(db2, userId) {
+  const rows = db2.prepare("SELECT guide_id FROM guide_likes WHERE user_id = ? ORDER BY created_at DESC").all(userId);
+  return rows.map((row) => row.guide_id);
+}
+function readGuideLikeCount(db2, guideId) {
+  const row = db2.prepare("SELECT COUNT(*) AS n FROM guide_likes WHERE guide_id = ?").get(guideId);
+  return Number(row?.n ?? 0);
 }
 function readUserGuideCards(db2, userId) {
   const rows = db2.prepare("SELECT data FROM guides WHERE author_id = ? AND source = 'user' AND status = '\u5DF2\u53D1\u5E03' ORDER BY sort DESC, id").all(userId);
+  const statsById = new Map(
+    readContent(db2).allGuides.map((guide) => [String(guide.id), guide])
+  );
   return rows.map((row) => {
     const g = parseJson(row.data);
+    const live = statsById.get(String(g.id));
     return {
       id: String(g.id),
       title: String(g.title ?? ""),
       status: "\u5DF2\u53D1\u5E03",
       meta: String(g.meta ?? ""),
-      stats: `\u6D4F\u89C8 ${Number(g.likes ?? 0)} \xB7 \u6536\u85CF 0 \xB7 \u8BC4\u8BBA ${Number(g.comments ?? 0)}`,
+      stats: `\u6D4F\u89C8 ${Number(live?.likes ?? 0)} \xB7 \u6536\u85CF 0 \xB7 \u8BC4\u8BBA ${Number(live?.comments ?? 0)}`,
       img: String(g.img ?? "")
     };
   });
@@ -80409,7 +80493,91 @@ function publishUserGuide(db2, user, state, rawContent) {
      VALUES (?, ?, '\u5DF2\u53D1\u5E03', 'user', ?, 100000, ?)
      ON CONFLICT(id) DO UPDATE SET city_id = excluded.city_id, status = '\u5DF2\u53D1\u5E03', data = excluded.data`
   ).run(id, cityId, user.id, JSON.stringify(guide));
+  invalidateContentCache();
   return guide;
+}
+
+// src/storage.ts
+import crypto from "node:crypto";
+function config2() {
+  const endpoint = process.env.S3_ENDPOINT?.trim().replace(/\/+$/, "");
+  const bucket = process.env.S3_BUCKET?.trim();
+  const accessKey = process.env.S3_ACCESS_KEY_ID?.trim();
+  const secretKey = process.env.S3_SECRET_ACCESS_KEY?.trim();
+  if (!endpoint || !bucket || !accessKey || !secretKey) return null;
+  return {
+    endpoint,
+    bucket,
+    region: process.env.S3_REGION?.trim() || "auto",
+    accessKey,
+    secretKey,
+    publicBase: process.env.S3_PUBLIC_BASE_URL?.trim().replace(/\/+$/, "") || ""
+  };
+}
+function objectStorageConfigured() {
+  return Boolean(config2());
+}
+function newObjectKey(filename) {
+  const date5 = /* @__PURE__ */ new Date();
+  const safe = filename.replace(/[^a-zA-Z0-9._-]/g, "-").slice(-80) || "image";
+  return `zhilvyuntu/${date5.getUTCFullYear()}/${String(date5.getUTCMonth() + 1).padStart(2, "0")}/${crypto.randomUUID()}-${safe}`;
+}
+function sha256Hex(value) {
+  return crypto.createHash("sha256").update(value).digest("hex");
+}
+function hmac(key, value) {
+  return crypto.createHmac("sha256", key).update(value).digest();
+}
+async function putObject(key, bytes, contentType) {
+  const cfg = config2();
+  if (!cfg) return null;
+  const encodedKey = key.split("/").map(encodeURIComponent).join("/");
+  const canonicalUri = `/${encodeURIComponent(cfg.bucket)}/${encodedKey}`;
+  const url2 = new URL(`${cfg.endpoint}${canonicalUri}`);
+  const payloadHash = sha256Hex(bytes);
+  const now = /* @__PURE__ */ new Date();
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
+  const dateStamp = amzDate.slice(0, 8);
+  const canonicalHeaders = [
+    `content-type:${contentType}`,
+    `host:${url2.host}`,
+    `x-amz-content-sha256:${payloadHash}`,
+    `x-amz-date:${amzDate}`
+  ].join("\n");
+  const signedHeaders = "content-type;host;x-amz-content-sha256;x-amz-date";
+  const canonicalRequest = [
+    "PUT",
+    url2.pathname,
+    "",
+    canonicalHeaders,
+    signedHeaders,
+    payloadHash
+  ].join("\n");
+  const scope = `${dateStamp}/${cfg.region}/s3/aws4_request`;
+  const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256Hex(canonicalRequest)].join("\n");
+  const signingKey = hmac(
+    hmac(hmac(hmac(`AWS4${cfg.secretKey}`, dateStamp), cfg.region), "s3"),
+    "aws4_request"
+  );
+  const signature = crypto.createHmac("sha256", signingKey).update(stringToSign).digest("hex");
+  const authorization = `AWS4-HMAC-SHA256 Credential=${cfg.accessKey}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+  const response = await fetch(url2, {
+    method: "PUT",
+    headers: {
+      "content-type": contentType,
+      host: url2.host,
+      "x-amz-content-sha256": payloadHash,
+      "x-amz-date": amzDate,
+      authorization
+    },
+    body: bytes
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new Error(`\u5BF9\u8C61\u5B58\u50A8\u4E0A\u4F20\u5931\u8D25\uFF08${response.status}\uFF09${detail ? `\uFF1A${detail.slice(0, 200)}` : ""}`);
+  }
+  const publicBase = cfg.publicBase || `${cfg.endpoint}/${encodeURIComponent(cfg.bucket)}`;
+  return { url: `${publicBase}/${encodedKey}`, key, storage: "s3" };
 }
 
 // src/index.ts
@@ -80429,9 +80597,27 @@ var loginBody = external_exports.object({ email: emailSchema, password: external
 var profileBody = external_exports.object({ name: nameSchema }).strict();
 var passwordChangeBody = external_exports.object({ currentPassword: external_exports.string().min(1).max(128), newPassword: passwordSchema }).strict();
 var visitingBody = external_exports.object({ spotId: external_exports.string().trim().min(1).max(200).nullable() }).strict();
+var guideLikeBody = external_exports.object({ liked: external_exports.boolean().optional() }).strict();
+var commentBody = external_exports.object({ text: external_exports.string().trim().min(1, "\u8BC4\u8BBA\u4E0D\u80FD\u4E3A\u7A7A").max(100, "\u8BC4\u8BBA\u6700\u591A 100 \u5B57") }).strict();
 var objectBody = external_exports.custom(
   (value) => !!value && typeof value === "object" && !Array.isArray(value)
 );
+var adminContentBody = external_exports.object({
+  data: objectBody.optional(),
+  path: external_exports.string().trim().min(1).max(500).optional(),
+  cityId: external_exports.string().trim().max(80).nullable().optional(),
+  status: external_exports.string().trim().max(30).optional(),
+  source: external_exports.string().trim().max(30).optional(),
+  authorId: external_exports.string().trim().max(200).nullable().optional(),
+  guideId: external_exports.string().trim().max(200).optional(),
+  sort: external_exports.number().int().min(-1e6).max(1e6).optional(),
+  term: external_exports.string().trim().min(1).max(100).optional()
+}).strict();
+var imageUploadBody = external_exports.object({
+  filename: external_exports.string().trim().min(1).max(200),
+  contentType: external_exports.enum(["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"]),
+  dataBase64: external_exports.string().min(4).max(12e6)
+}).strict();
 var planDatesSchema = external_exports.object({ start: external_exports.string().min(1).max(20), end: external_exports.string().min(1).max(20) });
 var planKindSchema = external_exports.enum(["walk", "relax", "busy", "hotel", "cut"]);
 var citySchema = external_exports.enum(["hangzhou", "chengdu", "suzhou", "chongqing"]);
@@ -80513,7 +80699,7 @@ function bearer(req) {
   return header?.startsWith("Bearer ") ? header.slice(7).trim() : "";
 }
 function publicUser(user) {
-  return { id: user.id, name: user.name, email: user.email ?? null };
+  return { id: user.id, name: user.name, email: user.email ?? null, role: user.role ?? "user" };
 }
 function authenticate(req, reply) {
   const token = bearer(req);
@@ -80522,7 +80708,7 @@ function authenticate(req, reply) {
     return null;
   }
   const row = db.prepare(
-    `SELECT s.token AS token, u.id AS id, u.name AS name, u.email AS email
+    `SELECT s.token AS token, u.id AS id, u.name AS name, u.email AS email, u.role AS role
        FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?`
   ).get(token);
   if (!row) {
@@ -80531,20 +80717,29 @@ function authenticate(req, reply) {
   }
   return row;
 }
+function requireAdmin(req, reply) {
+  const user = authenticate(req, reply);
+  if (!user) return null;
+  if (user.role !== "admin") {
+    reply.code(403).send({ error: "\u9700\u8981\u7BA1\u7406\u5458\u6743\u9650" });
+    return null;
+  }
+  return user;
+}
 function hashPassword(password) {
-  const salt = crypto.randomBytes(16).toString("hex");
-  const hash2 = crypto.scryptSync(password, salt, 64).toString("hex");
+  const salt = crypto2.randomBytes(16).toString("hex");
+  const hash2 = crypto2.scryptSync(password, salt, 64).toString("hex");
   return `${salt}:${hash2}`;
 }
 function verifyPassword(password, stored) {
   const [salt, hash2] = stored.split(":");
   if (!salt || !hash2) return false;
   const expected = Buffer.from(hash2, "hex");
-  const actual = crypto.scryptSync(password, salt, 64);
-  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+  const actual = crypto2.scryptSync(password, salt, 64);
+  return expected.length === actual.length && crypto2.timingSafeEqual(expected, actual);
 }
 function createSession(userId) {
-  const token = crypto.randomBytes(32).toString("hex");
+  const token = crypto2.randomBytes(32).toString("hex");
   db.prepare("INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)").run(
     token,
     userId,
@@ -80576,6 +80771,7 @@ function statePayload(user, state, raw = readContent(db), extra = {}) {
     state,
     ...itineraryPayload(state, raw),
     myGuides: readUserGuideCards(db, user.id),
+    likedGuideIds: readLikedGuideIds(db, user.id),
     adviceByDay: adviceByDayPayload(state, raw),
     ...extra
   };
@@ -80651,6 +80847,7 @@ app.get("/api/v1", async () => ({
     cityContent: "GET /api/v1/cities/:id/content",
     guides: "GET /api/v1/guides?city=&status=",
     guideDetail: "GET /api/v1/guides/:id",
+    guideActions: "POST /api/v1/guides/:id/like\uFF08\u771F\u5B9E\u70B9\u8D5E/\u53D6\u6D88\uFF09\uFF1BPOST /api/v1/guides/:id/comments\uFF08\u53D1\u8868\u8BC4\u8BBA\uFF09\uFF1BGET /api/v1/guides/:id/comments",
     spotGuides: "GET /api/v1/spots/:id/guides",
     search: "GET /api/v1/search?q=",
     me: "GET /api/v1/me/state | /me/plan | /me/guides | /me/trips | /me/records | /me/social | /me/advice-events",
@@ -80663,7 +80860,9 @@ app.get("/api/v1", async () => ({
     advice: "GET /api/v1/me/advice?day=&tick=\uFF1BPOST /me/advice/:id/accept|dismiss|snooze",
     assistant: "POST /api/v1/assistant/chat",
     itinerary: "POST /api/v1/me/itinerary\uFF08\u6309\u53C2\u6570\u9884\u89C8\u884C\u7A0B\uFF09",
-    visiting: "POST /api/v1/me/visiting\uFF08\u66F4\u65B0\u6B63\u5728\u6E38\u89C8\u7684\u7AD9\u70B9\uFF09"
+    visiting: "POST /api/v1/me/visiting\uFF08\u66F4\u65B0\u6B63\u5728\u6E38\u89C8\u7684\u7AD9\u70B9\uFF09",
+    admin: "GET /api/v1/admin/content\uFF1BPUT|DELETE /api/v1/admin/content/:table/:id\uFF08\u9700\u7BA1\u7406\u5458\uFF09",
+    images: "POST /api/v1/admin/images\uFF1BGET /api/v1/images/:id\uFF08\u7BA1\u7406\u5458\u4E0A\u4F20\uFF0C\u56FE\u7247\u516C\u5F00\u8BFB\u53D6\uFF09"
   }
 }));
 app.get("/api/v1/health", async () => ({ ok: true }));
@@ -80673,26 +80872,28 @@ app.post("/api/v1/auth/register", async (req, reply) => {
   const email3 = body.email.toLowerCase();
   const existing = db.prepare("SELECT id FROM users WHERE email = ?").get(email3);
   if (existing) return reply.code(409).send({ error: "\u8BE5\u90AE\u7BB1\u5DF2\u6CE8\u518C\uFF0C\u8BF7\u76F4\u63A5\u767B\u5F55" });
-  const userId = `user-${crypto.randomUUID()}`;
+  const userId = `user-${crypto2.randomUUID()}`;
   const name = body.name?.trim() || email3.split("@")[0].slice(0, 40) || "\u65C5\u884C\u8005";
+  const adminCount = db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'").get();
+  const role = Number(adminCount?.n ?? 0) === 0 ? "admin" : "user";
   db.prepare(
-    "INSERT INTO users (id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)"
-  ).run(userId, name, email3, hashPassword(body.password), (/* @__PURE__ */ new Date()).toISOString());
+    "INSERT INTO users (id, name, email, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+  ).run(userId, name, email3, hashPassword(body.password), role, (/* @__PURE__ */ new Date()).toISOString());
   const token = createSession(userId);
   saveState(db, userId, INITIAL_STATE);
-  const user = { id: userId, name, email: email3 };
+  const user = { id: userId, name, email: email3, role };
   return reply.code(201).send(authPayload(user, token));
 });
 app.post("/api/v1/auth/login", async (req, reply) => {
   const body = bodyOf(loginBody, req.body, reply);
   if (!body) return;
   const email3 = body.email.toLowerCase();
-  const row = db.prepare("SELECT id, name, email, password_hash FROM users WHERE email = ?").get(email3);
+  const row = db.prepare("SELECT id, name, email, password_hash, role FROM users WHERE email = ?").get(email3);
   if (!row?.password_hash || !verifyPassword(body.password, row.password_hash)) {
     return reply.code(401).send({ error: "\u90AE\u7BB1\u6216\u5BC6\u7801\u4E0D\u6B63\u786E" });
   }
   const token = createSession(row.id);
-  return authPayload({ id: row.id, name: row.name, email: row.email }, token);
+  return authPayload({ id: row.id, name: row.name, email: row.email, role: row.role }, token);
 });
 app.post("/api/v1/auth/logout", async (req, reply) => {
   const user = authenticate(req, reply);
@@ -80717,7 +80918,7 @@ app.put("/api/v1/auth/profile", async (req, reply) => {
     data.author = body.name;
     db.prepare("UPDATE guides SET data = ? WHERE id = ?").run(JSON.stringify(data), row.id);
   }
-  return { user: publicUser({ id: user.id, name: body.name, email: user.email }) };
+  return { user: publicUser({ id: user.id, name: body.name, email: user.email, role: user.role }) };
 });
 app.put("/api/v1/auth/password", async (req, reply) => {
   const user = authenticate(req, reply);
@@ -80749,21 +80950,83 @@ app.get("/api/v1/cities/:id/content", async (req, reply) => {
 app.get("/api/v1/guides", async (req) => {
   const query = req.query;
   const rows = db.prepare("SELECT id, city_id, status, source, author_id, data FROM guides ORDER BY sort").all();
+  const liveById = new Map(
+    readContent(db).allGuides.map((guide) => [String(guide.id), guide])
+  );
   return rows.filter((row) => (!query.city || row.city_id === query.city) && (!query.status || row.status === query.status)).map((row) => {
     const data = parseJson(row.data);
-    return { ...data, cityId: row.city_id, status: row.status, source: row.source, authorId: row.author_id };
+    const live = liveById.get(row.id);
+    return {
+      ...data,
+      likes: Number(live?.likes ?? data.likes ?? 0),
+      comments: Number(live?.comments ?? data.comments ?? 0),
+      cityId: row.city_id,
+      status: row.status,
+      source: row.source,
+      authorId: row.author_id
+    };
   });
 });
 app.get("/api/v1/guides/:id", async (req, reply) => {
   const { id } = req.params;
   const row = db.prepare("SELECT data FROM guides WHERE id = ?").get(id);
   if (!row) return reply.code(404).send({ error: "\u653B\u7565\u4E0D\u5B58\u5728" });
-  return parseJson(row.data);
+  const data = parseJson(row.data);
+  const live = readContent(db).allGuides.find((guide) => guide.id === id);
+  return live ? { ...data, likes: live.likes, comments: live.comments } : data;
 });
 app.get("/api/v1/guides/:id/comments", async (req) => {
   const { id } = req.params;
   const rows = db.prepare("SELECT data FROM guide_comments WHERE guide_id = ? ORDER BY sort").all(id);
   return rows.map((row) => parseJson(row.data));
+});
+app.post("/api/v1/guides/:id/comments", async (req, reply) => {
+  const user = authenticate(req, reply);
+  if (!user) return;
+  const body = bodyOf(commentBody, req.body, reply);
+  if (!body) return;
+  const { id } = req.params;
+  const guide = db.prepare("SELECT id FROM guides WHERE id = ?").get(id);
+  if (!guide) return reply.code(404).send({ error: "\u653B\u7565\u4E0D\u5B58\u5728" });
+  const nextSort = db.prepare("SELECT COALESCE(MAX(sort), 0) + 1 AS next FROM guide_comments WHERE guide_id = ?").get(id);
+  const comment = {
+    id: `user-${crypto2.randomUUID()}`,
+    avatar: user.name.trim().slice(0, 1).toUpperCase() || "\u65C5",
+    name: user.name,
+    meta: "\u521A\u521A",
+    text: body.text
+  };
+  db.prepare("INSERT INTO guide_comments (id, guide_id, sort, data) VALUES (?, ?, ?, ?)").run(
+    comment.id,
+    id,
+    Number(nextSort?.next ?? 1),
+    JSON.stringify(comment)
+  );
+  invalidateContentCache();
+  const comments = db.prepare("SELECT data FROM guide_comments WHERE guide_id = ? ORDER BY sort").all(id).map((row) => parseJson(row.data));
+  return { comment, comments, count: comments.length };
+});
+app.post("/api/v1/guides/:id/like", async (req, reply) => {
+  const user = authenticate(req, reply);
+  if (!user) return;
+  const body = bodyOf(guideLikeBody, req.body, reply);
+  if (!body) return;
+  const { id } = req.params;
+  const guide = db.prepare("SELECT id FROM guides WHERE id = ?").get(id);
+  if (!guide) return reply.code(404).send({ error: "\u653B\u7565\u4E0D\u5B58\u5728" });
+  const current = db.prepare("SELECT 1 AS ok FROM guide_likes WHERE user_id = ? AND guide_id = ?").get(user.id, id);
+  const liked = typeof body.liked === "boolean" ? body.liked : !current;
+  if (liked) {
+    db.prepare("INSERT OR IGNORE INTO guide_likes (user_id, guide_id, created_at) VALUES (?, ?, ?)").run(
+      user.id,
+      id,
+      (/* @__PURE__ */ new Date()).toISOString()
+    );
+  } else {
+    db.prepare("DELETE FROM guide_likes WHERE user_id = ? AND guide_id = ?").run(user.id, id);
+  }
+  invalidateContentCache();
+  return { guideId: id, liked, likes: readGuideLikeCount(db, id) };
 });
 app.get("/api/v1/spots/:id/guides", async (req, reply) => {
   const { id } = req.params;
@@ -81254,6 +81517,214 @@ app.post("/api/v1/me/reset", async (req, reply) => {
   const state = saveState(db, user.id, INITIAL_STATE);
   return statePayload(user, state);
 });
+app.get("/api/v1/admin/content", async (req, reply) => {
+  const user = requireAdmin(req, reply);
+  if (!user) return;
+  const rows = (sql) => db.prepare(sql).all();
+  return {
+    cities: rows("SELECT id, sort, data FROM cities ORDER BY sort").map(
+      (row) => ({ id: row.id, sort: row.sort, data: parseJson(row.data) })
+    ),
+    cityContents: rows(
+      "SELECT city_id, data FROM city_contents ORDER BY city_id"
+    ).map((row) => ({ id: row.city_id, data: parseJson(row.data) })),
+    guides: rows("SELECT id, city_id, status, source, author_id, sort, data FROM guides ORDER BY sort, id").map((row) => ({
+      id: row.id,
+      cityId: row.city_id,
+      status: row.status,
+      source: row.source,
+      authorId: row.author_id,
+      sort: row.sort,
+      data: parseJson(row.data)
+    })),
+    spotPages: rows(
+      "SELECT id, city_id, sort, data FROM spot_pages ORDER BY sort, id"
+    ).map((row) => ({
+      id: row.id,
+      cityId: row.city_id,
+      sort: row.sort,
+      data: parseJson(row.data)
+    })),
+    spotFallbacks: rows(
+      "SELECT spot_id, path FROM spot_fallbacks ORDER BY spot_id"
+    ).map((row) => ({ id: row.spot_id, path: row.path })),
+    searchIndex: rows(
+      "SELECT id, sort, data FROM search_index ORDER BY sort, id"
+    ).map((row) => ({ id: row.id, sort: row.sort, data: parseJson(row.data) })),
+    hotSearches: rows(
+      "SELECT term, sort FROM hot_searches ORDER BY sort, term"
+    ).map((row) => ({ id: row.term, sort: row.sort }))
+  };
+});
+app.put("/api/v1/admin/content/:table/:id", async (req, reply) => {
+  const user = requireAdmin(req, reply);
+  if (!user) return;
+  const { table, id } = req.params;
+  const body = bodyOf(adminContentBody, req.body, reply);
+  if (!body) return;
+  switch (table) {
+    case "cities": {
+      if (!body.data) return reply.code(400).send({ error: "\u7F3A\u5C11 data" });
+      const existing = db.prepare("SELECT sort FROM cities WHERE id = ?").get(id);
+      db.prepare(
+        "INSERT INTO cities (id, sort, data) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET sort = excluded.sort, data = excluded.data"
+      ).run(id, body.sort ?? existing?.sort ?? 0, JSON.stringify({ ...body.data, id }));
+      break;
+    }
+    case "city-contents": {
+      if (!body.data) return reply.code(400).send({ error: "\u7F3A\u5C11 data" });
+      db.prepare(
+        "INSERT INTO city_contents (city_id, data) VALUES (?, ?) ON CONFLICT(city_id) DO UPDATE SET data = excluded.data"
+      ).run(id, JSON.stringify(body.data));
+      break;
+    }
+    case "guides": {
+      if (!body.data) return reply.code(400).send({ error: "\u7F3A\u5C11 data" });
+      const existing = db.prepare("SELECT city_id, status, source, author_id, sort FROM guides WHERE id = ?").get(id);
+      const data = { ...body.data, id };
+      db.prepare(
+        `INSERT INTO guides (id, city_id, status, source, author_id, sort, data)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           city_id = excluded.city_id, status = excluded.status, source = excluded.source,
+           author_id = excluded.author_id, sort = excluded.sort, data = excluded.data`
+      ).run(
+        id,
+        body.cityId !== void 0 ? body.cityId : existing?.city_id ?? (typeof data.cityId === "string" ? data.cityId : null),
+        body.status ?? existing?.status ?? "\u5DF2\u53D1\u5E03",
+        body.source ?? existing?.source ?? "seed",
+        body.authorId !== void 0 ? body.authorId : existing?.author_id ?? null,
+        body.sort ?? existing?.sort ?? 0,
+        JSON.stringify(data)
+      );
+      break;
+    }
+    case "spot-pages": {
+      if (!body.data) return reply.code(400).send({ error: "\u7F3A\u5C11 data" });
+      const existing = db.prepare("SELECT city_id, sort FROM spot_pages WHERE id = ?").get(id);
+      const data = { ...body.data, id };
+      db.prepare(
+        `INSERT INTO spot_pages (id, city_id, sort, data) VALUES (?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET city_id = excluded.city_id, sort = excluded.sort, data = excluded.data`
+      ).run(
+        id,
+        body.cityId !== void 0 ? body.cityId : existing?.city_id ?? (typeof data.cityId === "string" ? data.cityId : null),
+        body.sort ?? existing?.sort ?? 0,
+        JSON.stringify(data)
+      );
+      break;
+    }
+    case "spot-fallbacks": {
+      const pathValue = body.path ?? (body.data && typeof body.data.path === "string" ? body.data.path : "");
+      if (!pathValue) return reply.code(400).send({ error: "\u7F3A\u5C11 path" });
+      db.prepare(
+        "INSERT INTO spot_fallbacks (spot_id, path) VALUES (?, ?) ON CONFLICT(spot_id) DO UPDATE SET path = excluded.path"
+      ).run(id, pathValue);
+      break;
+    }
+    case "search-index": {
+      if (!body.data) return reply.code(400).send({ error: "\u7F3A\u5C11 data" });
+      const existing = db.prepare("SELECT sort FROM search_index WHERE id = ?").get(id);
+      db.prepare(
+        "INSERT INTO search_index (id, sort, data) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET sort = excluded.sort, data = excluded.data"
+      ).run(id, body.sort ?? existing?.sort ?? 0, JSON.stringify({ ...body.data, id }));
+      break;
+    }
+    case "hot-searches": {
+      const existing = db.prepare("SELECT sort FROM hot_searches WHERE term = ?").get(id);
+      db.prepare(
+        "INSERT INTO hot_searches (term, sort) VALUES (?, ?) ON CONFLICT(term) DO UPDATE SET sort = excluded.sort"
+      ).run(body.term ?? id, body.sort ?? existing?.sort ?? 0);
+      break;
+    }
+    case "guide-comments": {
+      if (!body.data) return reply.code(400).send({ error: "\u7F3A\u5C11 data" });
+      const guideId = body.guideId ?? (typeof body.data.guideId === "string" ? body.data.guideId : "");
+      if (!guideId) return reply.code(400).send({ error: "\u7F3A\u5C11 guideId" });
+      const existing = db.prepare("SELECT sort FROM guide_comments WHERE id = ?").get(id);
+      db.prepare(
+        `INSERT INTO guide_comments (id, guide_id, sort, data) VALUES (?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET guide_id = excluded.guide_id, sort = excluded.sort, data = excluded.data`
+      ).run(id, guideId, body.sort ?? existing?.sort ?? 0, JSON.stringify({ ...body.data, id }));
+      break;
+    }
+    default:
+      return reply.code(404).send({ error: "\u4E0D\u652F\u6301\u7684\u5185\u5BB9\u7C7B\u578B" });
+  }
+  invalidateContentCache();
+  return { ok: true, table, id };
+});
+app.delete("/api/v1/admin/content/:table/:id", async (req, reply) => {
+  const user = requireAdmin(req, reply);
+  if (!user) return;
+  const { table, id } = req.params;
+  const sqlByTable = {
+    cities: "DELETE FROM cities WHERE id = ?",
+    "city-contents": "DELETE FROM city_contents WHERE city_id = ?",
+    guides: "DELETE FROM guides WHERE id = ?",
+    "spot-pages": "DELETE FROM spot_pages WHERE id = ?",
+    "spot-fallbacks": "DELETE FROM spot_fallbacks WHERE spot_id = ?",
+    "search-index": "DELETE FROM search_index WHERE id = ?",
+    "hot-searches": "DELETE FROM hot_searches WHERE term = ?",
+    "guide-comments": "DELETE FROM guide_comments WHERE id = ?"
+  };
+  const sql = sqlByTable[table];
+  if (!sql) return reply.code(404).send({ error: "\u4E0D\u652F\u6301\u7684\u5185\u5BB9\u7C7B\u578B" });
+  db.prepare(sql).run(id);
+  invalidateContentCache();
+  return { ok: true, table, id };
+});
+app.post("/api/v1/admin/images", async (req, reply) => {
+  const user = requireAdmin(req, reply);
+  if (!user) return;
+  const body = bodyOf(imageUploadBody, req.body, reply);
+  if (!body) return;
+  const cleaned = body.dataBase64.replace(/^data:[^;]+;base64,/, "").replace(/\s+/g, "");
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(cleaned)) {
+    return reply.code(400).send({ error: "\u56FE\u7247\u5185\u5BB9\u4E0D\u662F\u6709\u6548\u7684 Base64" });
+  }
+  const bytes = Buffer.from(cleaned, "base64");
+  if (!bytes.length) return reply.code(400).send({ error: "\u56FE\u7247\u5185\u5BB9\u4E3A\u7A7A" });
+  if (bytes.length > 8 * 1024 * 1024) return reply.code(413).send({ error: "\u56FE\u7247\u4E0D\u80FD\u8D85\u8FC7 8MB" });
+  const key = newObjectKey(body.filename);
+  if (objectStorageConfigured()) {
+    try {
+      const stored = await putObject(key, bytes, body.contentType);
+      if (stored) {
+        return {
+          url: stored.url,
+          storage: stored.storage,
+          key: stored.key,
+          filename: body.filename,
+          size: bytes.length
+        };
+      }
+    } catch (error62) {
+      return reply.code(502).send({ error: error62 instanceof Error ? error62.message : "\u5BF9\u8C61\u5B58\u50A8\u4E0A\u4F20\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5" });
+    }
+  }
+  const imageId = `img-${crypto2.randomUUID()}`;
+  db.prepare(
+    "INSERT INTO images (id, filename, content_type, size, data, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+  ).run(imageId, body.filename, body.contentType, bytes.length, bytes, (/* @__PURE__ */ new Date()).toISOString());
+  const base = process.env.PUBLIC_API_BASE?.trim().replace(/\/+$/, "") || `${req.protocol || "http"}://${req.headers.host || "127.0.0.1:3001"}/api/v1`;
+  return {
+    url: `${base}/images/${imageId}`,
+    storage: "database",
+    id: imageId,
+    filename: body.filename,
+    size: bytes.length
+  };
+});
+app.get("/api/v1/images/:id", async (req, reply) => {
+  const { id } = req.params;
+  const row = db.prepare("SELECT content_type, data FROM images WHERE id = ?").get(id);
+  if (!row) return reply.code(404).send({ error: "\u56FE\u7247\u4E0D\u5B58\u5728" });
+  const data = row.data instanceof Uint8Array ? Buffer.from(row.data) : Buffer.from(new Uint8Array(row.data));
+  reply.header("Cache-Control", "public, max-age=31536000, immutable");
+  reply.type(row.content_type);
+  return reply.send(data);
+});
 app.put(
   "/api/v1/me/state",
   async (_req, reply) => reply.code(410).send({ error: "\u6574\u4EFD\u72B6\u6001\u5199\u5165\u5DF2\u5E9F\u5F03\uFF0C\u8BF7\u4F7F\u7528 /api/v1/me \u4E0B\u7684\u7EC6\u7C92\u5EA6\u63A5\u53E3" })
@@ -81265,7 +81736,7 @@ if (false) {
 }
 
 // src/netlify.ts
-var config2 = { path: "/api/*" };
+var config3 = { path: "/api/*" };
 async function handler(req) {
   await app.ready();
   const url2 = new URL(req.url);
@@ -81295,7 +81766,7 @@ async function handler(req) {
   });
 }
 export {
-  config2 as config,
+  config3 as config,
   handler as default
 };
 /*! Bundled license information:

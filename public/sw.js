@@ -1,5 +1,5 @@
 /* 智旅云图 PWA Service Worker：缓存页面骨架、哈希静态资源与图片，不缓存 API 数据。 */
-const CACHE_NAME = 'zhilvyuntu-shell-v1';
+const CACHE_NAME = 'zhilvyuntu-shell-v2';
 const SHELL_URLS = [
   '/',
   '/index.html',

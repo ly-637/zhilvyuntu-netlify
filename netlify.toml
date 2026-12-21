@@ -42,3 +42,20 @@
   for = "/pwa/*"
   [headers.values]
     Cache-Control = "public, max-age=604800, stale-while-revalidate=86400"
+
+[[headers]]
+  for = "/downloads/*"
+  [headers.values]
+    Cache-Control = "public, max-age=3600"
+
+[[headers]]
+  for = "/downloads/zhilvyuntu-android-1.0-debug.apk"
+  [headers.values]
+    Content-Type = "application/vnd.android.package-archive"
+    Content-Disposition = 'attachment; filename="zhilvyuntu-android-1.0-debug.apk"'
+
+[[headers]]
+  for = "/downloads/zhilvyuntu-source-20261221.zip"
+  [headers.values]
+    Content-Type = "application/zip"
+    Content-Disposition = 'attachment; filename="zhilvyuntu-source-20261221.zip"'
